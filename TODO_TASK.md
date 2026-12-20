@@ -67,7 +67,7 @@ In `<Vlpp repo>/Source/Collections/OperationCopyFrom.h`, remove the preliminary 
 ### Operators and storage
 
 - Stream `Where`, `Select`, `Concat`, `Take`, `Skip` and `Pairwise`. For `SelectMany`, traverse one inner sequence at a time. This defers the selector, which currently runs over the entire outer sequence while `Aggregate` builds a chain of concatenations. Use direct loops for scalar results. `Any` and `All` currently evaluate every predicate via `Select` and `Aggregate`.
-- For `Repeat`, reuse indexed storage and any replay storage already owned by a direct coroutine. For a restartable computation, preserve per-pass callbacks. When the caller wants a snapshot, `Evaluate(true).Repeat(k)` eagerly reads the whole source once and repeats the stored values.
+- Keep caching explicit for `Repeat`. Reuse indexed storage and any replay storage already owned by a direct coroutine. For a restartable computation, run callbacks on each pass without buffering the first pass. Callers can use `Evaluate(true).Repeat(k)` to read the whole source once and repeat the stored values.
 - Preserve the snapshots made by `OrderBy*` and `Reverse` and the right-hand lookup built by `Intersect` and `Except`. Share completed storage across traversals. Preserve `Evaluated()` propagation so `Evaluate(false)` can reuse evaluated sources and cache computed queries. `Evaluate(true)` copies even evaluated values. A copied pair of references still borrows its referents.
 - In `<Vlpp repo>/Source/Collections/List.h`, support move construction and assignment in all six directions for the same element type. Accept non-const rvalues, transfer storage with valid count and capacity, release old contents once and leave the source empty and reusable. Preserve order except when entering `SortedList` from an unsorted source. Sort those elements and keep duplicates. `SortLambda` in `<Vlpp repo>/Source/Collections/Operation.h` currently copies its swap temporary, so account for move-only elements.
 - When retiring operator headers, keep `CompareEnumerable` and the iterator, pointer and array entry points. Update includes, `<Vlpp repo>/Test/UnitTest/Vlpp/Vlpp.vcxproj` and its filters together.
@@ -122,7 +122,7 @@ Same to all other operators
 
 CopyFrom to array has a new implementation, we could just copy to a List (or when the source is an array list that would be just a cast) and then move to Array, as we are going to support this. Since all data is in ArrayList. Such optimization could apply to other methods when necessary.
 
-### Cost of removing `Reset()` from `Repeat`
+### Cost of removing `Reset()` from `Repeat` [CLOSED]
 
 **review comment**: `RepeatEnumerator` in `<Vlpp repo>/Source/Collections/OperationSequence.h` reuses one upstream chain. For a computed source without random access, recreating a chain of `d` operators for `k` passes can increase enumerator constructions from `O(d)` to `O(k * d)`. Short inputs repeated many times are most exposed. The effect on elapsed time needs measurement.
 
@@ -133,3 +133,5 @@ Do you think storing values read for the first pass to a local list helps, when 
 **review comment**: Yes, when later passes need the same values and computing them costs more than storing and rereading them. A local list reduces `k` source traversals to one, but retains up to `O(n)` elements per reader. Lack of random access alone says nothing about that trade-off. Today `Repeat` runs selectors and predicates again on each pass. A cache would change stateful results and suppress exceptions that occur only on later passes.
 
 **suggested solution**: Keep caching explicit for ordinary computations. Compare `query.Repeat(k)` with `query.Evaluate(true).Repeat(k)` on the same expensive, deterministic query, including the cost of evaluation. If first-pass caching is chosen, fill the list as items are requested, skip it for `k <= 1` and reuse existing replay storage. Check `Take(1)` so a short read never drains the source.
+
+Agreed to your suggestion
