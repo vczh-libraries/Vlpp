@@ -10,6 +10,7 @@
 - Coroutine for `LazyList`.
   - https://en.cppreference.com/w/cpp/language/coroutines
 - Rewrite `LazyList` operators using coroutine as much as possible.
+  - `Clone` and `Reset` are no longer needed, `VlppReflection` and `VlppRegex` will be very limited affected.
 - `LazyList` operators test container types (dynamic_cast on `this` and arguments) and perform different solution to improve performance.
 - Allow `std::move` between `Array`, `List` and `SortedList`.
 
