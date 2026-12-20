@@ -5,6 +5,14 @@
 - Is it possible to print memory leaks directly to the screen when running unit test with `/C`?
   - In case when it is too many, we can clip it at the first 100 lines.
 
+## LazyList and Coroutine
+
+- Coroutine for `LazyList`.
+  - https://en.cppreference.com/w/cpp/language/coroutines
+- Rewrite `LazyList` operators using coroutine as much as possible.
+- `LazyList` operators test container types (dynamic_cast on `this` and arguments) and perform different solution to improve performance.
+- Allow `std::move` between `Array`, `List` and `SortedList`.
+
 ## Progressing
 
 - Use `GetSystemTimeAsFileTime` by `GetProcAddress` with `GetModuleHandle` if exists.
@@ -29,15 +37,8 @@
 
 ## 2.0
 
-- Revisit `README.md` for all repos.
-- Coroutine for `LazyList`.
-  - https://en.cppreference.com/w/cpp/language/coroutines
-- Rewrite `LazyList` operators using coroutine as much as possible.
-- `LazyList` operators test container types and perform different solution to improve performance.
-  - Or add optional random access interface to IEnumerable.
 - In place merge sort: reversly sort the right side and treat it as a heap, root is in the right most position, add all items from the left side, and pop them.
 - Containers
-  - Allow `std::move` between `Array`, `List` and `SortedList`.
   - `Queue<T>`.
     - Check the whole org and change some `for` or visiting/visited with `Queue`.
   - `Deque`.
