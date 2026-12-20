@@ -142,11 +142,25 @@ Agreed to your suggestion
 
 # UPDATES
 
+## UPDATE
+
+Ignore the Document repo, if you updated anything there just revert
+
 # TEST [CONFIRMED]
 
 Run the unchanged Vlpp suite first and record its selection and leak status. Measure optimized setup, traversal and separate operation counts before and after the rewrite. Run the same suite with only required API migrations before committing the implementation. Add the requested coverage in the second commit and compare the selected cases. Verify CodePack outputs, imports, downstream suites and reader behavior in dependency order.
 
 The starting revision `eddec96` passed 32/32 files and 467/467 cases in Debug x64 without a CRT leak dump. A separate Release x64 probe on 4,096 integers observed 4,096 predicate calls for both a first-item `Any` match and a second-item `All` failure. Copying a projection to an array made 8,192 selector calls. Taking one item from 64 two-item inner ranges selected all 64 ranges at construction. These counts expose the extra work even though the original assertions pass.
+
+#### Regression coverage
+
+After pushing implementation `0d016e7`, add cases in the existing test files. Use one wrapper to hide a collection and count all calls to `CreateEnumerator` and `Next`. A second wrapper counts virtual reader requests on the concrete collection. Compare each optimized result with the enumerated result, including empty sources, both operand orders and the four combinations of hidden and visible storage. Limit reads for early results, count side effects and verify the exact output order.
+
+Check ordinary and directly returned coroutines with interleaved readers and loops. Hold the first reference while another reader crosses multiple storage blocks. Count producer resumes and parameter destruction on completion, abandonment and exceptions. Test the six move directions with both constructors and assignments for populated and empty inputs, with move-only values and separately counted owned resources. Verify the buffer address, duplicate order, lookup, insertion, source reuse and release of replaced resources. Include a direct call to `SortLambda` with move-only values and a descending comparer. Pass move-only owners through a replayed coroutine, filter and repeat them, and verify that readers share the same two resources until the last reader releases them.
+
+The first full GacUI x64 run stopped with `0xC00000FD` at `GuiBindableDataGrid / List / MakeInvisibleItems` in `TestControls_List_GuiVirtualListView.cpp`. Reproduce it under CDB with that file selected, identify the deepest active calls, and require both GacUI configurations to complete with the existing stack reserve. Recheck storage ownership and all downstream imports after the correction.
+
+After the teardown change, the incremental Release x64 executable twice stopped with an access violation in the console test. Inspect the failing throw in CDB, do a full rebuild, then repeat the same selection. Cross-check the coroutine and move tests with both installed MSVC toolsets.
 
 # PROPOSALS
 
@@ -166,6 +180,15 @@ Use indexed access for linear storage and dictionary entries, and walk group val
 - For reference pairs, read the original dictionary slots directly, reconstruct nonassignable pairs when reordering and keep the underlying referents borrowed. Delay acquiring a general reader until an operation needs a value. This keeps unused operands and empty prefixes from opening streams and avoids extra readers for unordered unions. Use the same collection view for ordered endpoints, scalar reductions and comparison.
 - The first Release probe of the rewrite counted 257 readers and 514 traversal allocations for 128 passes over an eight-item filter and projection. Allow operators to consume a fresh frame by value. Keep the virtual reader at the public enumeration boundary and for custom enumerables. Recheck identical results, callbacks, allocations and timings before retaining this optimization.
 - Finish creating the replay factory before it takes ownership of the producer frame. If factory allocation fails, coroutine initialization still owns cleanup. Use a local array of operands in the concatenation frame so its bounds live until the end of traversal.
+- In `<VlppRegex repo>/Source/Regex/RegexTokens.h`, expose `IRegexTokenCursor_<T>` from the typed collection. Copy the lexer walker, current token, offsets and edited lookahead through the existing state copy constructor.
+- Keep the inherited return type on `RegexTokens_<T>::CreateEnumerator()` and add a separate `CreateCursor()` entry point for callers that need to save a position. This avoids MSVC error C2908 on the four explicit template instantiations with a covariant override.
+- Adapt `<VlppReflection repo>/Source/Reflection/Wrappers/ContainerWrappers.h` by retaining the reflected enumerable in a typed collection. Its reader opens the reflected sequence once. Interleave two readers and traverse the result again after giving up the original pointer to verify ownership and fresh projections.
+- Remove the saved reset position and enumerator copying from `<VlppParser repo>/Source/Parsing/ParsingState.cpp`. Verify independent lookahead readers on the generated NameList table, including a discarded space, reduction at the current token, end of input and resetting the walker itself.
+- The parser run swapped the two comma transitions of `EnumMember.2` in five Syngram logs. A new two-element `OrderByKey` case reproduced the reversed equivalent keys. Keep the original pivot for supplied comparers. Use a middle pivot for natural ordering of the buffers transferred to sorted storage and set lookups. Regenerate the release and check all five logs again.
+- The installed parser generator from November removed `WorkflowTokenEnding` when the full Workflow build regenerated its lexer. Rebuild `GlrParserGen` from the current `<VlppParser2 repo>/Tools/GlrParserGen`, use the Tools deployment helpers and regenerate the parser from its XML. Require the tracked lexer to match before accepting a full Workflow build.
+- Exercise the custom comparer branch in `<Vlpp repo>/Test/Source/TestSort.cpp` and move-only replay through an operator chain in `<Vlpp repo>/Test/Source/TestList_LoopFrom_LazyList.cpp`.
+- CDB reproduced the overflow on the last scroll frame. The stack had 3,600 frames, including 215 calls each to `~ListBase`, `~ArrayBase` and `CallDtors`, under `JsonToString` at `<GacUI repo>/Source/UnitTestUtilities/GuiUnitTestUtilities.cpp` line 318. Restore element destruction to `Array` and `ListBase` in `<Vlpp repo>/Source/Collections/List.h`. Keep buffer transfers in `ArrayBase`. This removes one active frame per nested container without increasing stack reserves. Repeat the failing test and the complete suites.
+- Recheck performance after the comparer and destruction fixes in separate local checkouts of the baseline and the revised source. Use the same temporary probes, confirm checksums and counts, and time alternating pairs with no other builds running. Remove the temporary checkouts once the results are recorded.
 
 ### CONFIRMED
 
@@ -175,33 +198,33 @@ The new readers keep progress local to each traversal. An ordinary operator susp
 
 #### Release measurements
 
-These are median times in milliseconds for the stated number of queries on this machine. Seven alternating pairs of Release x64 runs used the same data, with a warm-up and a matching checksum for each workload. Each batch held 32 queries. Setup includes the cost of making any eager snapshot. Traversal sums the output, performs the scalar operation or copies to a new array. Input creation, checksum checks and destruction of the query definitions were outside the timed intervals.
+These are median times in milliseconds for the stated number of queries on this machine. After both downstream corrections, I compared the baseline and final Release x64 builds across nine pairs of runs on the same inputs. The builds alternated which ran first. Each workload included a warm-up and matched the expected checksum. Each batch held 32 queries. Setup includes the cost of making any eager snapshot. Traversal sums the output, performs the scalar operation or copies to a new array. Combined times below use the median of the setup and traversal sum from each run. Input creation, checksum checks and destruction of the query definitions were outside the timed intervals.
 
 | Operation | Queries | Setup before | Setup after | Traversal before | Traversal after |
 |---|---:|---:|---:|---:|---:|
-| Indexed × 1 | 32000 | 4.9765 | 0.5889 | 2.9410 | 1.6209 |
-| Computed × 1 | 32000 | 18.1314 | 6.0760 | 6.2617 | 7.2356 |
-| Indexed × 8 | 16000 | 2.2659 | 1.4202 | 4.7337 | 6.2641 |
-| Computed × 8 | 16000 | 8.6645 | 4.2607 | 9.7806 | 28.8957 |
-| Indexed × 128 | 1280 | 0.1771 | 0.1399 | 4.4403 | 6.9774 |
-| Computed × 128 | 1280 | 0.7079 | 0.3648 | 9.7093 | 34.9863 |
-| Computed × 128, take one | 16000 | 11.8027 | 5.4766 | 2.6510 | 5.1294 |
-| Expensive × 128 | 128 | 0.0536 | 0.0319 | 51.5197 | 56.8270 |
-| Expensive, evaluate then repeat × 128 | 1280 | 4.9562 | 5.3575 | 4.5673 | 6.4023 |
-| Filter and project | 800 | 0.3289 | 0.1782 | 18.6940 | 18.3842 |
-| Any | 800 | 0.0492 | 0.0102 | 16.4758 | 0.0336 |
-| All | 800 | 0.0517 | 0.0101 | 16.1662 | 0.0339 |
-| Skip 4,095 | 800 | 0.1303 | 0.0824 | 3.5626 | 0.1071 |
-| SelectMany, take one | 128 | 22.5097 | 0.0354 | 0.6908 | 0.0528 |
-| Reverse | 480 | 19.5525 | 16.2706 | 11.0953 | 7.7442 |
-| Distinct | 128 | 0.0253 | 0.0179 | 9.7306 | 2.1077 |
-| Intersect | 96 | 12.5419 | 3.7255 | 17.2364 | 1.3359 |
-| Copy list query to array | 800 | 0.0490 | 0.0110 | 10.0464 | 2.0342 |
-| Copy projection to array | 800 | 0.2023 | 0.0965 | 30.6853 | 28.3669 |
+| Indexed × 1 | 32000 | 5.1814 | 0.5147 | 2.9619 | 1.3115 |
+| Computed × 1 | 32000 | 17.4174 | 6.2549 | 6.0176 | 7.3552 |
+| Indexed × 8 | 16000 | 2.4471 | 1.4791 | 4.9482 | 6.6155 |
+| Computed × 8 | 16000 | 9.1562 | 4.4681 | 10.4357 | 29.7606 |
+| Indexed × 128 | 1280 | 0.1964 | 0.1251 | 4.8014 | 6.2218 |
+| Computed × 128 | 1280 | 0.7161 | 0.3624 | 10.1993 | 35.7477 |
+| Computed × 128, take one | 16000 | 11.9210 | 5.7219 | 2.7293 | 5.1913 |
+| Expensive × 128 | 128 | 0.0569 | 0.0278 | 51.3092 | 53.5281 |
+| Expensive, evaluate then repeat × 128 | 1280 | 4.9105 | 4.7514 | 4.5083 | 5.7393 |
+| Filter and project | 800 | 0.3133 | 0.1588 | 17.4274 | 16.5050 |
+| Any | 800 | 0.0450 | 0.0097 | 15.1338 | 0.0331 |
+| All | 800 | 0.0467 | 0.0099 | 15.7567 | 0.0338 |
+| Skip 4,095 | 800 | 0.1173 | 0.0778 | 3.2578 | 0.1029 |
+| SelectMany, take one | 128 | 18.5727 | 0.0323 | 0.5385 | 0.0522 |
+| Reverse | 480 | 16.1475 | 14.8056 | 9.4405 | 6.6993 |
+| Distinct | 128 | 0.0204 | 0.0178 | 8.1743 | 1.8510 |
+| Intersect | 96 | 10.7829 | 3.1230 | 14.8548 | 1.0913 |
+| Copy list query to array | 800 | 0.0468 | 0.0087 | 9.2204 | 1.7111 |
+| Copy projection to array | 800 | 0.1841 | 0.0851 | 28.1745 | 24.8639 |
 
 The repeated input was a list of integers from 0 through 7. Computed passes kept the even values and added one. The expensive projection used 256 rounds of unsigned arithmetic per element. The flattening case used 64 ranges of two values each. Other workloads used 4,096 integers starting at zero. The sorted left operand contained two copies of each integer from 0 through 2,047. The sorted right operand started at 1,024 and contained 4,096 unique integers.
 
-In separate untimed builds, counters recorded calls to scalar `operator new`, collection buffer allocations, `IEnumerator` constructions and user callbacks. Each cell shows setup + traversal for **one query**. Allocation counts include the internal coroutine frames when the compiler allocates them. Reader counts cover the interface objects. The probes were removed before the verification builds.
+In separate untimed builds, counters recorded calls to scalar `operator new`, collection buffer allocations, `IEnumerator` constructions and user callbacks. Each cell shows setup + traversal for **one query**. Allocation counts include the internal coroutine frames when the compiler allocates them. Reader counts cover the interface objects. A second comparison using the final source reproduced all allocation, callback, reader and checksum counts for both builds. The counters were disabled for the timed runs. The verification builds contain no probes. Both temporary checkouts were removed after the comparison.
 
 | Operation | Allocations before | Allocations after | Readers before | Readers after | Callbacks before | Callbacks after |
 |---|---:|---:|---:|---:|---:|---:|
@@ -227,7 +250,48 @@ In separate untimed builds, counters recorded calls to scalar `operator new`, co
 
 #### Review comments on performance
 
-- **Repeated computation costs more.** Replacing reset with fresh frames raised traversal time for 1,280 short filtered queries with 128 passes from 9.71 to 34.99 ms. The two operator frames per pass account for 256 of the 258 traversal allocations. Consuming frames by value reduced the first rewrite's 257 reader objects to one. Callback counts stayed the same. The early take still uses two callbacks. Its traversal alone slowed down, while its combined setup and traversal time fell from 14.45 to 10.61 ms.
-- **Indexed repetition also has a traversal cost.** The 128-pass workload rose from 4.44 to 6.98 ms. It reuses the input buffer and allocates twice during traversal regardless of pass count. The single-pass case returns the query directly.
-- **Explicit evaluation helps expensive deterministic selectors.** At 128 passes the revised implementation took about 444 microseconds per query without caching and 9.2 microseconds with `Evaluate(true)`, including setup in both figures. The selector ran 1,024 and 8 times respectively. Caller-controlled caching keeps per-pass side effects and exceptions observable by default.
-- **Growing a temporary list costs allocations.** Copying a computed sequence to an array now used 30 traversal allocations in place of 7, while halving selector calls from 8,192 to 4,096. An indexed source used just the destination buffer. The new short-circuit and flattening paths stopped at the first decisive result. The ordered distinct and intersection workloads also used fewer allocations and less time.
+- **Repeated computation costs more.** Replacing reset with fresh frames raised traversal time for 1,280 short filtered queries with 128 passes from 10.20 to 35.75 ms. The computed workload took longer in all nine pairs. The two operator frames per pass account for 256 of the 258 traversal allocations. Consuming frames by value reduced the first rewrite's 257 reader objects to one. Callback counts stayed the same. The early take still uses two callbacks. Its traversal alone slowed down, while its combined setup and traversal time fell from 14.65 to 10.91 ms.
+- **The number of passes matters.** For 16,000 eight-pass queries, traversal rose from 10.44 to 29.76 ms on the computed source and from 4.95 to 6.62 ms on the list. Both took longer in all nine pairs. With a single computed pass, traversal rose from 6.02 to 7.36 ms for 32,000 queries. Faster setup brought the median combined time down from 23.43 to 13.57 ms.
+- **Indexed repetition also has a traversal cost.** Traversal of the 128-pass workload rose from 4.80 to 6.22 ms and took longer in eight of nine pairs. It reuses the input buffer and allocates twice during traversal regardless of pass count. The single-pass case returns the query directly.
+- **Explicit evaluation helps expensive deterministic selectors.** At 128 passes the revised implementation took about 418 microseconds per query without caching and 8.2 microseconds with `Evaluate(true)`, including setup in both figures. The selector ran 1,024 and 8 times respectively. Traversing the 1,280 explicitly cached queries took 5.74 ms, up from 4.51 ms on the original build. Caller-controlled caching keeps per-pass side effects and exceptions observable by default.
+- **Growing a temporary list costs allocations.** Copying a computed sequence to an array now used 30 traversal allocations in place of 7, while halving selector calls from 8,192 to 4,096. The median traversal fell from 28.17 to 24.86 ms across 800 projected copies. An indexed source used just the destination buffer and took 1.71 ms for 800 copies, down from 9.22 ms. The new short-circuit and flattening paths stopped at the first decisive result. The ordered distinct and intersection workloads also used fewer allocations and less time.
+
+#### Expanded suite
+
+All four clean MSVC 19.51 builds passed 32/32 files and 495/495 cases without compiler or linker warnings. I tested Debug and Release on both x64 and Win32. The x64 logs retain the original sequence of files and cases with 28 additions. Win32 has the same selection in a different file order. The comparisons exclude the variable punctuation in the generated text sample. The Debug logs ended without a CRT leak report. The final optimized probes used the same source as the clean builds, including the comparator and list destruction corrections.
+
+CDB located the Release x64 access violation during an expected exception in `<Vlpp repo>/Test/Source/TestConsole.cpp` at line 116. After a full rebuild with the same sources and MSVC 19.51, all 495 cases passed four consecutive times. The underlying cause of the earlier executable failure remains unconfirmed. The console test and exception handling were unchanged.
+
+I made an additional Debug x64 check with MSVC 19.44. Both the revised solution and a separate checkout of `eddec96` failed at the same assertion on line 13 of `<Vlpp repo>/Test/Source/TestBasic.cpp`. That toolset accepts `ThreeWayComparableWith<vint32_t, vuint32_t>` there. The assertion and `<Vlpp repo>/Source/Basic.h` were byte-identical across the checkouts. All six expanded test translation units compiled individually in C++20 mode with that compiler. The full run requires the newer toolset on this host.
+
+I also built Debug x64 with AddressSanitizer. The log showed `/fsanitize=address` on the library and tests, and the executable imported the sanitizer runtime. The same 32/32 files and 495/495 cases passed without a sanitizer diagnostic or a CRT leak dump. LNK4300 disabled incremental linking on the two instrumented executables. A subsequent normal Debug build passed all 495 cases without warnings. Its link dependencies no longer included the sanitizer runtime.
+
+Clang-Tidy 22.1.3 parsed the six expanded test translation units in C++20 mode. Its move checks flagged four accesses to `capacity` in `<Vlpp repo>/Source/Collections/List.h`. Moving the `ArrayBase` subobject transfers only the buffer and count. The derived list still needs to transfer or clear its separate capacity. The move tests verify that each source can accept new values. Two other warnings concern existing forwarding constructors in `<Vlpp repo>/Source/Primitives/Tuple.h`. The source and test diffs passed the whitespace check. Against `eddec96`, Git reports 32 lines of trailing whitespace in the combined release header. Thirty appear in matching five-line blocks from the original header. The remaining two source lines date to 2015 in `<Vlpp repo>/Source/Collections/Interfaces.h` and `<Vlpp repo>/Source/Collections/OperationCopyFrom.h`. CodePack moved these sections.
+
+#### Downstream checks
+
+Per the scope update, both local lexer edits in Document were reverted. Its working tree was clean at `ad848a953`. Its imports and CppDoc tests were excluded.
+
+The rebuilt parser generator restored the exact tracked Workflow lexer. The full `<Tools repo>/Tools/Build.ps1` run for Workflow passed all seven projects on Win32 and x64 in Release. I reran each Release executable with the project wrappers. Both architectures passed 26/26 files and 1,939/1,939 cases each. The Debug run passed 46/46 files and 3,004/3,004 cases across both architectures, with the x64 compiler covering both targets in one run. Each of the four metadata files matched its reloaded copy byte for byte. All 780 tracked RPC metadata and wrapper text files were unchanged, and all 260 TypeScript schema copies matched their producers. The rebuilt CodePack reproduced all 52 release and include-only files from Vlpp through Workflow and all 48 GacUI files byte for byte. The six retired headers have no remaining references in the checked source files or Visual Studio projects. The changed lexer, reflection and parser test files also passed Clang-Tidy checks for dangling handles, invalid memory operations and capturing coroutine lambdas on Windows.
+
+The port import scripts pull the complete current snapshot, including parser and Workflow files that had been behind their producers. The iGac script changed 12 files and the wGac script changed 13. For each port, I verified 24 dependencies and 24 GacUI files using the script's line endings, then compared the Git blobs with those bytes. Both `syncProj.sh` runs stopped before changing application sources because `make` was unavailable for CppMerge. I restored the generated CppMerge makefile and verified all nine generator inputs against their pre-run hashes. This Windows host has no Linux distribution under WSL and no container runtime for the Wayland build.
+
+After restoring the original depth of list destruction, the GacUI x64 executable still reserved 1 MiB of stack. CDB reached the last scroll in `MakeInvisibleItems`, continued to `UpdateVisibleItems` and finished all 95 cases in the selected file.
+
+The saved x64 filter listed 26 source files, including four editor key helpers. It passed 22/22 files and 552/552 cases. I temporarily added the 78 skipped files, ran all 100 files and verified the debugger settings were restored byte for byte. The full run restored the compiler snapshots whose assignments were reordered by the filtered runs. Both architectures passed all 2,034 cases. All case output matched after accounting for `system::Int64` and `system::Int32` in two expected diagnostics in `<GacUI repo>/Test/GacUISrc/UnitTest/TestResource.cpp`. Both builds reported two C4566 warnings for Unicode characters in the existing assertion at `<GacUI repo>/Test/GacUISrc/UnitTest/TestRemote_Caret.cpp` line 88. The assertion passed on both platforms. All 12 metadata files matched their original hashes.
+
+Three asynchronous file-dialog tests produced 31 changed snapshot files after Win32 verification. I resolved the identifiers in every changed frame and compared the element descriptions, tree order and geometry. All 2,957 nodes across 22 changed frames matched. In `CreateAndDelete` and `DeleteFailures`, replaying the 63 and 32 protocol steps yielded the same trees and command sequences after mapping identifiers. In `ScrollResetOnNavigation`, the same six saved frames spanned 29 steps on x64, 30 on Win32 and 31 in the baseline. The x64 intermediate layouts and rendering commands all occurred in the baseline or the previous Windows run. The 11 Win32 files matched that run at `a8de3d06a` exactly. I restored the reviewed outputs and verified that only the four generated import files remained changed.
+
+Each count gives passed files and cases over the number selected. The import checks compared each file with its producer after CodePack. Tests ran in Debug on Windows unless indicated. The Debug logs had no CRT leak reports.
+
+| Repository | Import files | Verification |
+|---|---:|---|
+| VlppOS | 4 | x64 UnitTest 16/16 files and 322/322 cases. The HTTP tests retried wildcard bindings on localhost after access was denied and ran successfully. |
+| VlppRegex | 10 | x64 UnitTest 14/14 files and 359/359 cases. A copied cursor and the original consumed the same edited lookahead with matching positions and one callback. |
+| VlppReflection | 12 | On both Win32 and x64, Metadata_Generate 3/3 and 175/175, Metadata_Test 4/4 and 183/183, UnitTest 9/9 and 63/63. The repeated enumeration test passed and all four metadata pairs matched byte for byte. |
+| VlppParser | 14 | x64 UnitTest 3/3 and 131/131. Generated, metadata-only and reflection tests each passed 3/3 and 48/48. The walker opened independent readers and reset successfully. All five Syngram logs matched after restoring the custom comparer partition order. |
+| VlppParser2 | 14 | The 12 x64 projects passed 51/51 files and 3,175/3,175 cases combined, including 1,201 C++ and 861 Workflow cases. No parser baselines changed. TypeScript checked 113 JSON, 15 XML and 860 Workflow files. The initial build logged LNK4075 for `/INCREMENTAL` with `/LTCG` in BuiltInTest_Compiler. |
+| Workflow | 18 | In Release on each architecture, LibraryTest 3/3 and 21/21, metadata 1/1 and 2/2, compiler 6/6 and 874/874, RuntimeTest 4/4 and 286/286, and each of CppTest, Metaonly and Reflection 4/4 and 252/252. Both Debug and Release matched 127/127 stdio results on each architecture, with only the three listed shared-memory fixtures excluded. TypeScript checked both sets of 130 RPC schemas. |
+| GacUI | 24 | Debug Win32 and x64 each passed 100/100 files and 2,034/2,034 cases. Both metadata generators and the x64 reload test passed. |
+| iGac | 48 | The import passed, including 11 CRLF files. On Windows, `build.sh` stopped at the required Apple Network framework in `<iGac repo>/MacShared/CMakeLists.txt`. The macOS test applications could not run. |
+| wGac | 48 | The import passed, including 22 CRLF files. On Windows, `build.sh` could not find `pkg-config` in `<wGac repo>/WGacShared/CMakeLists.txt`. The Linux Wayland test applications could not run. |

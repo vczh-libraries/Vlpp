@@ -236,108 +236,121 @@ Memory Management
 Quick Sort
 ***********************************************************************/
 
+		namespace sorting_internal
+		{
+			template<bool MiddlePivot, typename T, typename F>
+			void QuickSort(T* items, vint length, F& orderer)
+			{
+				while (true)
+				{
+					if (length < 2) return;
+					if constexpr (MiddlePivot)
+					{
+						memory_management::Swap(items[0], items[length / 2]);
+					}
+					vint pivot = 0;
+					vint left = 0;
+					vint right = 0;
+
+					{
+						bool flag = false;
+						while (left + right + 1 != length)
+						{
+							vint& mine = (flag ? left : right);
+							vint& theirs = (flag ? right : left);
+							vint candidate = (flag ? left : length - right - 1);
+							vint factor = (flag ? -1 : 1);
+
+							auto ordering = orderer(items[pivot], items[candidate]);
+							if constexpr (std::is_same_v<decltype(ordering), std::partial_ordering>)
+							{
+								CHECK_ERROR(ordering != std::partial_ordering::unordered, L"vl::collections::SortLambda(T*, vint, F&&)#This function could not apply on elements in partial ordering.");
+							}
+
+							if ((factor == 1 && ordering <= 0) || (factor == -1 && ordering >= 0))
+							{
+								mine++;
+							}
+							else
+							{
+								theirs++;
+								memory_management::Swap(items[pivot], items[candidate]);
+								pivot = candidate;
+								flag = !flag;
+							}
+						}
+					}
+
+					{
+						vint reading = left - 1;
+						vint writing = reading;
+						while (reading >= 0)
+						{
+							auto ordering = orderer(items[pivot], items[reading]);
+							if constexpr (std::is_same_v<decltype(ordering), std::partial_ordering>)
+							{
+								CHECK_ERROR(ordering != std::partial_ordering::unordered, L"vl::collections::SortLambda(T*, vint, F&&)#This function could not apply on elements in partial ordering.");
+							}
+
+							if (ordering == 0)
+							{
+								if (reading != writing)
+								{
+									memory_management::Swap(items[reading], items[writing]);
+								}
+								writing--;
+							}
+							reading--;
+						}
+						left = writing + 1;
+					}
+
+					{
+						vint reading = length - right;
+						vint writing = reading;
+						while (reading < length)
+						{
+							if (orderer(items[pivot], items[reading]) == 0)
+							{
+								if (reading != writing)
+								{
+									memory_management::Swap(items[reading], items[writing]);
+								}
+								writing++;
+							}
+							reading++;
+						}
+						right = length - writing;
+					}
+
+					if (left < right)
+					{
+						QuickSort<MiddlePivot>(items, left, orderer);
+						items += length - right;
+						length = right;
+					}
+					else
+					{
+						QuickSort<MiddlePivot>(items + length - right, right, orderer);
+						length = left;
+					}
+				}
+			}
+		}
+
 		/// <summary>Quick sort.</summary>
 		/// <typeparam name="T">Type of elements.</typeparam>
 		/// <typeparam name="F">Type of the comparer.</typeparam>
 		/// <param name="items">Pointer to element array to sort.</param>
 		/// <param name="length">The number of elements to sort.</param>
 		/// <param name="orderer">
-		/// The comparar for two elements returning std::(strong|weak|partial)_ordering.
+		/// The comparer for two elements returning std::(strong|weak|partial)_ordering.
 		/// </param>
 		template<typename T, typename F>
 		void SortLambda(T* items, vint length, F&& orderer)
 		{
-			while (true)
-			{
-				if (length < 2) return;
-				memory_management::Swap(items[0], items[length / 2]);
-				vint pivot = 0;
-				vint left = 0;
-				vint right = 0;
-
-				{
-					bool flag = false;
-					while (left + right + 1 != length)
-					{
-						vint& mine = (flag ? left : right);
-						vint& theirs = (flag ? right : left);
-						vint candidate = (flag ? left : length - right - 1);
-						vint factor = (flag ? -1 : 1);
-
-						auto ordering = orderer(items[pivot], items[candidate]);
-						if constexpr (std::is_same_v<decltype(ordering), std::partial_ordering>)
-						{
-							CHECK_ERROR(ordering != std::partial_ordering::unordered, L"vl::collections::SortLambda(T*, vint, F&&)#This function could not apply on elements in partial ordering.");
-						}
-
-						if ((factor == 1 && ordering <= 0) || (factor == -1 && ordering >= 0))
-						{
-							mine++;
-						}
-						else
-						{
-							theirs++;
-							memory_management::Swap(items[pivot], items[candidate]);
-							pivot = candidate;
-							flag = !flag;
-						}
-					}
-				}
-
-				{
-					vint reading = left - 1;
-					vint writing = reading;
-					while (reading >= 0)
-					{
-						auto ordering = orderer(items[pivot], items[reading]);
-						if constexpr (std::is_same_v<decltype(ordering), std::partial_ordering>)
-						{
-							CHECK_ERROR(ordering != std::partial_ordering::unordered, L"vl::collections::SortLambda(T*, vint, F&&)#This function could not apply on elements in partial ordering.");
-						}
-
-						if (ordering == 0)
-						{
-							if (reading != writing)
-							{
-								memory_management::Swap(items[reading], items[writing]);
-							}
-							writing--;
-						}
-						reading--;
-					}
-					left = writing + 1;
-				}
-
-				{
-					vint reading = length - right;
-					vint writing = reading;
-					while (reading < length)
-					{
-						if (orderer(items[pivot], items[reading]) == 0)
-						{
-							if (reading != writing)
-							{
-								memory_management::Swap(items[reading], items[writing]);
-							}
-							writing++;
-						}
-						reading++;
-					}
-					right = length - writing;
-				}
-
-				if (left < right)
-				{
-					SortLambda(items, left, orderer);
-					items += length - right;
-					length = right;
-				}
-				else
-				{
-					SortLambda(items + length - right, right, orderer);
-					length = left;
-				}
-			}
+			// Existing custom comparers rely on the partition order for equivalent keys.
+			sorting_internal::QuickSort<false>(items, length, orderer);
 		}
 
 		/// <summary>Quick sort.</summary>
@@ -345,7 +358,7 @@ Quick Sort
 		/// <param name="items">Pointer to element array to sort.</param>
 		/// <param name="length">The number of elements to sort.</param>
 		/// <param name="orderer">
-		/// The comparar for two elements returning std::(strong|weak|partial)_ordering.
+		/// The comparer for two elements returning std::(strong|weak|partial)_ordering.
 		/// </param>
 		template<typename T, typename F>
 		void Sort(T* items, vint length, F&& orderer)
@@ -360,7 +373,8 @@ Quick Sort
 		template<typename T>
 		void Sort(T* items, vint length)
 		{
-			SortLambda(items, length, [](const T& a, const T& b) { return a <=> b; });
+			auto orderer = [](const T& a, const T& b) { return a <=> b; };
+			sorting_internal::QuickSort<true>(items, length, orderer);
 		}
 
 /***********************************************************************
@@ -439,12 +453,6 @@ ArrayBase
 				return *this;
 			}
 		public:
-			~ArrayBase()
-			{
-				memory_management::CallDtors(buffer, count);
-				memory_management::DeallocateBuffer(buffer);
-			}
-
 			EnumerableSource<T> GetEnumerableSource() const override
 			{
 				return { this, {}, true };
@@ -516,6 +524,12 @@ Array
 				this->buffer = memory_management::AllocateBuffer<T>(size);
 				memory_management::CallCopyCtors(this->buffer, _buffer, size);
 				this->count = size;
+			}
+
+			~Array()
+			{
+				memory_management::CallDtors(this->buffer, this->count);
+				memory_management::DeallocateBuffer(this->buffer);
 			}
 
 			Array(Array<T>&& source) : ArrayBase<T>(std::move(source)) {}
@@ -657,6 +671,14 @@ ListBase
 				return *this;
 			}
 		public:
+			// Destroy elements here. Deferring to ~ArrayBase adds one active stack
+			// frame per list while releasing deep trees of reference-counted objects.
+			~ListBase()
+			{
+				memory_management::CallDtors(this->buffer, this->count);
+				memory_management::DeallocateBuffer(this->buffer);
+			}
+
 			/// <summary>Remove an element at a specified position.</summary>
 			/// <returns>Returns true if the element is removed. It will crash when the index is out of range.</returns>
 			/// <param name="index">The index of the element to remove.</param>
@@ -863,7 +885,7 @@ SortedList
 		/// this argument returns either the greatest element that less than the specified value,
 		/// or the least element that greater than the specified value.
 		/// </param>
-		/// <param name="orderer">The comparar for two elements returning std::(strong|weak)_ordering.</param>
+		/// <param name="orderer">The comparer for two elements returning std::(strong|weak)_ordering.</param>
 		template<typename T, typename K, typename F>
 		vint BinarySearchLambda(const T* buffer, vint count, const K& item, vint& index, F&& orderer)
 		{

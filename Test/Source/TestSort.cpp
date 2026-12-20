@@ -74,6 +74,18 @@ TEST_FILE
 		TEST_ERROR(Sort(numbers, sizeof(numbers) / sizeof(*numbers)));
 	});
 
+	TEST_CASE(L"SortLambda moves duplicate values with a custom comparer")
+	{
+		using Item = Moveonly<vint>;
+		Item numbers[] = { 2, 4, 1, 3, 4, 2 };
+		SortLambda(numbers, 6, [](const Item& a, const Item& b) { return b <=> a; });
+		vint expected[] = { 4, 4, 3, 2, 2, 1 };
+		for (vint i = 0; i < 6; i++)
+		{
+			TEST_ASSERT(numbers[i].value == expected[i]);
+		}
+	});
+
 	TEST_CASE(L"Test SortLambda with repeated numbers")
 	{
 		vint numbers[] = {7,7,1,1,12,12,2,2,8,8,3,3,11,11,4,4,9,9,5,5,13,13,6,6,10,10};

@@ -11,6 +11,49 @@ namespace TestList_CopyFrom_TestObjects
 			TEST_ASSERT(list.Get(i) == L'a' + i % 5);
 		}
 	}
+
+	template<typename C>
+	void TestArrayCopies()
+	{
+		CountedContainer<C> container;
+		C& source = container;
+		const IEnumerable<vint>& hidden = source;
+		auto query = From(hidden);
+		auto check = [&](const auto& input)
+		{
+			for (bool append : { false, true })
+			{
+				Array<vint> result(2);
+				result[0] = 7;
+				result[1] = 8;
+				auto count = source.Count();
+				auto prefix = append ? 2 : 0;
+				CopyFrom(result, input, append);
+				TEST_ASSERT(container.readers == 0);
+				TEST_ASSERT(result.Count() == prefix + count);
+				if (append) TEST_ASSERT(result[0] == 7 && result[1] == 8);
+				TEST_ASSERT(source.Count() == count);
+				for (vint i = 0; i < count; i++) TEST_ASSERT(result[prefix + i] == source.Get(i));
+			}
+		};
+
+		check(source);
+		check(hidden);
+		check(query);
+		vint values[] = { 3, 1, 3, 2 };
+		CopyFrom(source, values, values + 4, false);
+		check(source);
+		check(hidden);
+		check(From(source));
+		check(query);
+		TEST_ASSERT(source.Count() == 4);
+		vint sorted[] = { 1, 2, 3, 3 };
+		for (vint i = 0; i < 4; i++)
+		{
+			auto expected = std::is_same_v<C, SortedList<vint>> ? sorted[i] : values[i];
+			TEST_ASSERT(source.Get(i) == expected);
+		}
+	}
 }
 
 using namespace TestList_CopyFrom_TestObjects;
@@ -257,5 +300,74 @@ TEST_FILE
 		TEST_ASSERT(string == L"abcdeabcde");
 		CopyFrom(string, (IEnumerable<wchar_t>&)arr, false);
 		TEST_ASSERT(string == L"abcde");
+	});
+
+	TEST_CASE(L"CopyFrom to Array uses direct and hidden indexed sources for replacement and append")
+	{
+		TestArrayCopies<Array<vint>>();
+		TestArrayCopies<List<vint>>();
+		TestArrayCopies<SortedList<vint>>();
+	});
+
+	TEST_CASE(L"CopyFrom to Array opens a single reader and projects each item once")
+	{
+		for (bool append : { false, true })
+		{
+			for (vint count : { 0, 3 })
+			{
+				auto input = Range<vint>(1, count);
+				PlainEnumerable<vint> source(input);
+				source.maxReaders = 1;
+				vint calls = 0;
+				Array<vint> result(1);
+				result[0] = 90;
+				CopyFrom(result, From(source).Select([&](vint x) { calls++; return x * 2; }), append);
+				TEST_ASSERT(source.readers == 1 && source.nextCalls == count + 1);
+				TEST_ASSERT(source.values == count && calls == count);
+				TEST_ASSERT(result.Count() == count + (append ? 1 : 0));
+				if (append) TEST_ASSERT(result[0] == 90);
+				for (vint i = 0; i < count; i++) TEST_ASSERT(result[i + (append ? 1 : 0)] == (i + 1) * 2);
+			}
+		}
+	});
+
+	TEST_CASE(L"CopyFrom converts reference pairs and preserves Group insertion order within keys")
+	{
+		Group<vint, vint> source;
+		source.Add(2, 21);
+		source.Add(1, 12);
+		source.Add(1, 11);
+		source.Add(2, 21);
+		Array<Pair<vint, vint>> result;
+		CopyFrom(result, source);
+		CopyFrom(result, From(source), true);
+		source.Clear();
+		TEST_ASSERT(result.Count() == 8);
+		for (vint i = 0; i < 8; i += 4)
+		{
+			TEST_ASSERT(result[i].key == 1 && result[i].value == 12);
+			TEST_ASSERT(result[i + 1].key == 1 && result[i + 1].value == 11);
+			TEST_ASSERT(result[i + 2].key == 2 && result[i + 2].value == 21);
+			TEST_ASSERT(result[i + 3] == result[i + 2]);
+		}
+	});
+
+	TEST_CASE(L"CopyFrom keeps an aliased Array intact until the query finishes")
+	{
+		Array<vint> values;
+		CopyFrom(values, Range<vint>(1, 3));
+		auto odds = From(values).Where([](vint x) { return x % 2 == 1; });
+		CopyFrom(values, odds, true);
+		CHECK_LIST_ITEMS(values, {1 _ 2 _ 3 _ 1 _ 3});
+		CopyFrom(values, odds);
+		CHECK_LIST_ITEMS(values, {1 _ 3 _ 1 _ 3});
+		auto fails = From(values).Select([](vint x)
+		{
+			if (x == 3) throw Error(L"Stop copying.");
+			return x;
+		});
+		TEST_ERROR(CopyFrom(values, fails, true));
+		TEST_ERROR(CopyFrom(values, fails));
+		CHECK_LIST_ITEMS(values, {1 _ 3 _ 1 _ 3});
 	});
 }

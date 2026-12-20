@@ -209,3 +209,76 @@ void TestReadonlyGroup(const Group<K, V>& group, vint* keys, vint* values, vint*
 		delete enumerator;
 	}
 }
+
+// Hide the collection type and count all reader activity, including probes for the end.
+template<typename T>
+class PlainEnumerable : public EnumerableBase<T>
+{
+	class Reader : public Object, public virtual IEnumerator<T>
+	{
+	private:
+		const PlainEnumerable&			owner;
+		Ptr<IEnumerator<T>>				reader;
+
+	public:
+		Reader(const PlainEnumerable& _owner)
+			: owner(_owner)
+			, reader(owner.source.CreateEnumerator())
+		{
+		}
+
+		const T& Current() const override
+		{
+			return reader->Current();
+		}
+
+		vint Index() const override
+		{
+			return reader->Index();
+		}
+
+		bool Next() override
+		{
+			TEST_ASSERT(owner.maxNext == -1 || owner.nextCalls < owner.maxNext);
+			owner.nextCalls++;
+			if (!reader->Next()) return false;
+			owner.values++;
+			return true;
+		}
+	};
+
+	const IEnumerable<T>&				source;
+
+public:
+	mutable vint						readers = 0;
+	mutable vint						nextCalls = 0;
+	mutable vint						values = 0;
+	vint								maxReaders = -1;
+	vint								maxNext = -1;
+
+	PlainEnumerable(const IEnumerable<T>& _source)
+		: source(_source)
+	{
+	}
+
+	IEnumerator<T>* CreateEnumerator() const override
+	{
+		TEST_ASSERT(maxReaders == -1 || readers < maxReaders);
+		readers++;
+		return new Reader(*this);
+	}
+};
+
+// The fast path can read the inherited slots without requesting a general reader.
+template<typename C>
+class CountedContainer : public C
+{
+public:
+	mutable vint						readers = 0;
+
+	IEnumerator<typename C::ElementType>* CreateEnumerator() const override
+	{
+		readers++;
+		return C::CreateEnumerator();
+	}
+};
