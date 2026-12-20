@@ -7,7 +7,7 @@ Licensed under https://github.com/vczh-libraries/License
 #define VCZH_COLLECTIONS_INTERFACES
 
 #include "../Basic.h"
-#include "../Primitives/Pointer.h"
+#include "../Primitives/Function.h"
 #include "Pair.h"
 
 namespace vl
@@ -36,14 +36,11 @@ Interfaces
 		public:
 			typedef T									ElementType;
 
-			/// <summary>Copy the enumerator with the current state.</summary>
-			/// <returns>The copied enumerator.</returns>
-			virtual IEnumerator<T>*						Clone()const=0;
 			/// <summary>Get the reference to the current value in the enumerator.</summary>
 			/// <returns>The reference to the current value.</returns>
 			/// <remarks>
 			/// After calling <see cref="IEnumerable`1::CreateEnumerator"/>, <see cref="Next"/> need to be called to make the first value available.
-			/// Return value of <see cref="Current"/> will be changed after each time <see cref="Next"/> is called.
+			/// The reference remains valid until this enumerator advances or is destroyed.
 			/// If <see cref="Next"/> returns false, the behavior of <see cref="Current"/> is undefined.
 			/// </remarks>
 			virtual const T&							Current()const=0;
@@ -57,14 +54,33 @@ Interfaces
 			/// <summary>Prepare for the next value.</summary>
 			/// <returns>Returns false if there is no more value.</returns>
 			virtual bool								Next()=0;
-			/// <summary>Reset the enumerator.</summary>
-			virtual void								Reset()=0;
 			/// <summary>Test if all values of this enumerator have been evaluated.</summary>
 			/// <returns>Returns true if all values have been evaluated.</returns>
 			/// <remarks>An evaluated enumerator typically means, there will be no more calculation happens in <see cref="Next"/> regardless if all values have been read or not.</remarks>
 			virtual bool								Evaluated()const{return false;}
 		};
 		
+		template<typename T>
+		class IEnumerable;
+
+		template<typename T>
+		class LazyList;
+
+		namespace operation_internal
+		{
+			template<typename T>
+			struct Stream;
+		}
+
+		/// <summary>The collection borrowed by a query and its optional owning reader factory.</summary>
+		template<typename T>
+		struct EnumerableSource
+		{
+			const IEnumerable<T>*						collection = nullptr;
+			Func<operation_internal::Stream<T>()>			factory;
+			bool										evaluated = false;
+		};
+
 		/// <summary>
 		/// An enumerable interface representing all types that provide multiple values in order.
 		/// range-based for-loop is available on enumerable yet.
@@ -115,6 +131,12 @@ Interfaces
 			/// </remarks>
 			/// <returns>The enumerator.</returns>
 			virtual IEnumerator<T>*						CreateEnumerator() const = 0;
+
+			/// <summary>Capture a source for deferred enumeration. A query retains its definition even through an enumerable reference.</summary>
+			virtual EnumerableSource<T> GetEnumerableSource() const
+			{
+				return { this, {}, false };
+			}
 
 			/// <summary>Get the underlying collection object.</summary>
 			/// <returns>The underlying collection object, could be nullptr.</returns>

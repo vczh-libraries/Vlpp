@@ -39,6 +39,7 @@ Memory Management
 			template<typename T>
 			void CallCopyCtors(T* items, const T* source, vint count)
 			{
+				if (count == 0) return;
 				if constexpr (!std::is_trivially_copy_constructible_v<T>)
 				{
 					for (vint i = 0; i < count; i++)
@@ -55,6 +56,7 @@ Memory Management
 			template<typename T>
 			void CallMoveCtors(T* items, T* source, vint count)
 			{
+				if (count == 0) return;
 				if constexpr (!std::is_trivially_move_constructible_v<T>)
 				{
 					for (vint i = 0; i < count; i++)
@@ -69,6 +71,29 @@ Memory Management
 			}
 
 			template<typename T>
+			void MoveAssign(T& target, T& source)
+			{
+				if constexpr (std::is_move_assignable_v<T>)
+				{
+					target = std::move(source);
+				}
+				else
+				{
+					// Pairs of references must be rebound, not assigned through.
+					target.~T();
+					new(&target)T(std::move(source));
+				}
+			}
+
+			template<typename T>
+			void Swap(T& a, T& b)
+			{
+				T temp(std::move(a));
+				MoveAssign(a, b);
+				MoveAssign(b, temp);
+			}
+
+			template<typename T>
 			void CallMoveAssignmentsOverlapped(T* items, T* source, vint count)
 			{
 				if constexpr (!std::is_trivially_move_assignable_v<T>)
@@ -77,14 +102,14 @@ Memory Management
 					{
 						for (vint i = 0; i < count; i++)
 						{
-							items[i] = std::move(source[i]);
+							MoveAssign(items[i], source[i]);
 						}
 					}
 					else if (items > source)
 					{
 						for (vint i = count - 1; i >= 0; i--)
 						{
-							items[i] = std::move(source[i]);
+							MoveAssign(items[i], source[i]);
 						}
 					}
 				}
@@ -208,8 +233,145 @@ Memory Management
 		}
 
 /***********************************************************************
+Quick Sort
+***********************************************************************/
+
+		/// <summary>Quick sort.</summary>
+		/// <typeparam name="T">Type of elements.</typeparam>
+		/// <typeparam name="F">Type of the comparer.</typeparam>
+		/// <param name="items">Pointer to element array to sort.</param>
+		/// <param name="length">The number of elements to sort.</param>
+		/// <param name="orderer">
+		/// The comparar for two elements returning std::(strong|weak|partial)_ordering.
+		/// </param>
+		template<typename T, typename F>
+		void SortLambda(T* items, vint length, F&& orderer)
+		{
+			while (true)
+			{
+				if (length < 2) return;
+				memory_management::Swap(items[0], items[length / 2]);
+				vint pivot = 0;
+				vint left = 0;
+				vint right = 0;
+
+				{
+					bool flag = false;
+					while (left + right + 1 != length)
+					{
+						vint& mine = (flag ? left : right);
+						vint& theirs = (flag ? right : left);
+						vint candidate = (flag ? left : length - right - 1);
+						vint factor = (flag ? -1 : 1);
+
+						auto ordering = orderer(items[pivot], items[candidate]);
+						if constexpr (std::is_same_v<decltype(ordering), std::partial_ordering>)
+						{
+							CHECK_ERROR(ordering != std::partial_ordering::unordered, L"vl::collections::SortLambda(T*, vint, F&&)#This function could not apply on elements in partial ordering.");
+						}
+
+						if ((factor == 1 && ordering <= 0) || (factor == -1 && ordering >= 0))
+						{
+							mine++;
+						}
+						else
+						{
+							theirs++;
+							memory_management::Swap(items[pivot], items[candidate]);
+							pivot = candidate;
+							flag = !flag;
+						}
+					}
+				}
+
+				{
+					vint reading = left - 1;
+					vint writing = reading;
+					while (reading >= 0)
+					{
+						auto ordering = orderer(items[pivot], items[reading]);
+						if constexpr (std::is_same_v<decltype(ordering), std::partial_ordering>)
+						{
+							CHECK_ERROR(ordering != std::partial_ordering::unordered, L"vl::collections::SortLambda(T*, vint, F&&)#This function could not apply on elements in partial ordering.");
+						}
+
+						if (ordering == 0)
+						{
+							if (reading != writing)
+							{
+								memory_management::Swap(items[reading], items[writing]);
+							}
+							writing--;
+						}
+						reading--;
+					}
+					left = writing + 1;
+				}
+
+				{
+					vint reading = length - right;
+					vint writing = reading;
+					while (reading < length)
+					{
+						if (orderer(items[pivot], items[reading]) == 0)
+						{
+							if (reading != writing)
+							{
+								memory_management::Swap(items[reading], items[writing]);
+							}
+							writing++;
+						}
+						reading++;
+					}
+					right = length - writing;
+				}
+
+				if (left < right)
+				{
+					SortLambda(items, left, orderer);
+					items += length - right;
+					length = right;
+				}
+				else
+				{
+					SortLambda(items + length - right, right, orderer);
+					length = left;
+				}
+			}
+		}
+
+		/// <summary>Quick sort.</summary>
+		/// <typeparam name="T">Type of elements.</typeparam>
+		/// <param name="items">Pointer to element array to sort.</param>
+		/// <param name="length">The number of elements to sort.</param>
+		/// <param name="orderer">
+		/// The comparar for two elements returning std::(strong|weak|partial)_ordering.
+		/// </param>
+		template<typename T, typename F>
+		void Sort(T* items, vint length, F&& orderer)
+		{
+			SortLambda(items, length, orderer);
+		}
+
+		/// <summary>Quick sort.</summary>
+		/// <typeparam name="T">Type of elements.</typeparam>
+		/// <param name="items">Pointer to element array to sort.</param>
+		/// <param name="length">The number of elements to sort.</param>
+		template<typename T>
+		void Sort(T* items, vint length)
+		{
+			SortLambda(items, length, [](const T& a, const T& b) { return a <=> b; });
+		}
+
+/***********************************************************************
 ArrayBase
 ***********************************************************************/
+
+		template<typename T>
+		class ListBase;
+
+		template<typename T>
+		class SortedList;
 
 		/// <summary>Base type of all linear container.</summary>
 		/// <typeparam name="T">Type of elements.</typeparam>
@@ -224,15 +386,10 @@ ArrayBase
 				vint							index;
 
 			public:
-				Enumerator(const ArrayBase<T>* _container, vint _index = -1)
+				Enumerator(const ArrayBase<T>* _container)
+					: container(_container)
+					, index(-1)
 				{
-					container = _container;
-					index = _index;
-				}
-
-				IEnumerator<T>* Clone()const override
-				{
-					return new Enumerator(container, index);
 				}
 
 				const T& Current()const override
@@ -251,11 +408,6 @@ ArrayBase
 					return index >= 0 && index < container->Count();
 				}
 
-				void Reset() override
-				{
-					index = -1;
-				}
-
 				bool Evaluated()const override
 				{
 					return true;
@@ -266,9 +418,39 @@ ArrayBase
 			vint					count = 0;
 
 			ArrayBase() = default;
-		public:
+			ArrayBase(const ArrayBase<T>&) = delete;
+			ArrayBase<T>& operator=(const ArrayBase<T>&) = delete;
 
-			IEnumerator<T>* CreateEnumerator()const
+			ArrayBase(ArrayBase<T>&& source)
+				: buffer(std::exchange(source.buffer, nullptr))
+				, count(std::exchange(source.count, 0))
+			{
+			}
+
+			ArrayBase<T>& operator=(ArrayBase<T>&& source)
+			{
+				if (this != &source)
+				{
+					memory_management::CallDtors(buffer, count);
+					memory_management::DeallocateBuffer(buffer);
+					buffer = std::exchange(source.buffer, nullptr);
+					count = std::exchange(source.count, 0);
+				}
+				return *this;
+			}
+		public:
+			~ArrayBase()
+			{
+				memory_management::CallDtors(buffer, count);
+				memory_management::DeallocateBuffer(buffer);
+			}
+
+			EnumerableSource<T> GetEnumerableSource() const override
+			{
+				return { this, {}, true };
+			}
+
+			IEnumerator<T>* CreateEnumerator()const override
 			{
 				return new Enumerator(this);
 			}
@@ -336,36 +518,20 @@ Array
 				this->count = size;
 			}
 
-			~Array()
+			Array(Array<T>&& source) : ArrayBase<T>(std::move(source)) {}
+			Array<T>& operator=(Array<T>&&) = default;
+
+			/// <summary>Take a list's storage without moving its elements.</summary>
+			Array(ListBase<T>&& source)
+				: ArrayBase<T>(std::move(source))
 			{
-				if (this->buffer)
-				{
-					memory_management::CallDtors(this->buffer, this->count);
-					memory_management::DeallocateBuffer(this->buffer);
-				}
+				source.capacity = 0;
 			}
 
-			Array(const Array<T>&) = delete;
-			Array(Array<T>&& _move)
+			Array<T>& operator=(ListBase<T>&& source)
 			{
-				this->buffer = _move.buffer;
-				this->count = _move.count;
-				_move.buffer = nullptr;
-				_move.count = 0;
-			}
-
-			Array<T>& operator=(const Array<T>&) = delete;
-			Array<T>& operator=(Array<T>&& _move)
-			{
-				if (this->buffer)
-				{
-					memory_management::CallDtors(this->buffer, this->count);
-					memory_management::DeallocateBuffer(this->buffer);
-				}
-				this->buffer = _move.buffer;
-				this->count = _move.count;
-				_move.buffer = nullptr;
-				_move.count = 0;
+				ArrayBase<T>::operator=(std::move(source));
+				source.capacity = 0;
 				return *this;
 			}
 
@@ -462,45 +628,35 @@ ListBase
 		protected:
 			vint					capacity = 0;
 
-		public:
+			friend class Array<T>;
+
 			ListBase() = default;
-			~ListBase()
+			ListBase(ListBase<T>&& source)
+				: ArrayBase<T>(std::move(source))
+				, capacity(std::exchange(source.capacity, 0))
 			{
-				if (this->buffer)
-				{
-					memory_management::CallDtors(this->buffer, this->count);
-					memory_management::DeallocateBuffer(this->buffer);
-				}
 			}
 
-			ListBase(const ListBase<T>&) = delete;
-			ListBase(ListBase<T>&& _move)
+			ListBase<T>& operator=(ListBase<T>&& source)
 			{
-				this->buffer = _move.buffer;
-				this->count = _move.count;
-				this->capacity = _move.capacity;
-				_move.buffer = nullptr;
-				_move.count = 0;
-				_move.capacity = 0;
-			}
-
-			ListBase<T>& operator=(const ListBase<T>&) = delete;
-			ListBase<T>& operator=(ListBase<T>&& _move)
-			{
-				if (this->buffer)
-				{
-					memory_management::CallDtors(this->buffer, this->count);
-					memory_management::DeallocateBuffer(this->buffer);
-				}
-				this->buffer = _move.buffer;
-				this->count = _move.count;
-				this->capacity = _move.capacity;
-				_move.buffer = nullptr;
-				_move.count = 0;
-				_move.capacity = 0;
+				ArrayBase<T>::operator=(std::move(source));
+				capacity = std::exchange(source.capacity, 0);
 				return *this;
 			}
 
+			ListBase(Array<T>&& source)
+				: ArrayBase<T>(std::move(source))
+				, capacity(this->count)
+			{
+			}
+
+			ListBase<T>& operator=(Array<T>&& source)
+			{
+				ArrayBase<T>::operator=(std::move(source));
+				capacity = this->count;
+				return *this;
+			}
+		public:
 			/// <summary>Remove an element at a specified position.</summary>
 			/// <returns>Returns true if the element is removed. It will crash when the index is out of range.</returns>
 			/// <param name="index">The index of the element to remove.</param>
@@ -556,8 +712,24 @@ List
 		public:
 			/// <summary>Create an empty list.</summary>
 			List() = default;
-			List(List<T>&& container) : ListBase<T>(std::move(container)) {}
-			List<T>& operator=(List<T>&& _move) = default;
+			List(List<T>&& source) : ListBase<T>(std::move(source)) {}
+			List<T>& operator=(List<T>&&) = default;
+
+			/// <summary>Take the storage of an array or sorted list in its current order.</summary>
+			template<typename C>
+				requires(std::same_as<C, Array<T>> || std::same_as<C, SortedList<T>>)
+			List(C&& source)
+				: ListBase<T>(std::move(source))
+			{
+			}
+
+			template<typename C>
+				requires(std::same_as<C, Array<T>> || std::same_as<C, SortedList<T>>)
+			List<T>& operator=(C&& source)
+			{
+				ListBase<T>::operator=(std::move(source));
+				return *this;
+			}
 
 			/// <summary>Test does the list contain a value or not.</summary>
 			/// <returns>Returns true if the list contains the specified value.</returns>
@@ -806,12 +978,23 @@ SortedList
 		public:
 			/// <summary>Create an empty list.</summary>
 			SortedList() = default;
-			SortedList(SortedList<T>&& container) : ListBase<T>(std::move(container)) {}
-			SortedList<T>& operator=(SortedList<T> && _move) = default;
+			SortedList(SortedList<T>&& source) : ListBase<T>(std::move(source)) {}
+			SortedList<T>& operator=(SortedList<T>&&) = default;
 
-			SortedList(const SortedList<T>&xs)
-				: ListBase<T>(std::move(const_cast<ListBase<T>&>(static_cast<const ListBase<T>&>(xs))))
+			/// <summary>Take the storage of an array or list and sort the elements in place.</summary>
+			template<typename C>
+				requires(std::same_as<C, Array<T>> || std::same_as<C, List<T>>)
+			SortedList(C&& source)
+				: ListBase<T>(std::move(source))
 			{
+				Sort(this->buffer, this->count);
+			}
+
+			template<typename C>
+				requires(std::same_as<C, Array<T>> || std::same_as<C, List<T>>)
+			SortedList<T>& operator=(C&& source)
+			{
+				return *this = SortedList<T>(std::move(source));
 			}
 
 			/// <summary>Test does the list contain a value or not.</summary>
@@ -995,6 +1178,13 @@ Random Access
 
 		namespace randomaccess_internal
 		{
+			template<typename T>
+			struct RandomAccessable<ArrayBase<T>>
+			{
+				static const bool							CanRead = true;
+				static const bool							CanResize = false;
+			};
+
 			template<typename T>
 			struct RandomAccessable<Array<T>>
 			{

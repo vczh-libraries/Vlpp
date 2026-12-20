@@ -30,26 +30,13 @@ namespace vl
 			{
 			private:
 				const Dictionary<KT, VT>*			container;
-				vint								index;
+				vint								index = -1;
 				Nullable<KVPair>					current;
 
-				void UpdateCurrent()
-				{
-					if(index<container->Count())
-					{
-						current = { container->Keys().Get(index),container->Values().Get(index) };
-					}
-				}
 			public:
-				Enumerator(const Dictionary<KT, VT>* _container, vint _index=-1)
+				Enumerator(const Dictionary<KT, VT>* _container)
+					: container(_container)
 				{
-					container=_container;
-					index=_index;
-				}
-				
-				IEnumerator<KVPair>* Clone()const override
-				{
-					return new Enumerator(container, index);
 				}
 
 				const KVPair& Current()const override
@@ -64,15 +51,10 @@ namespace vl
 
 				bool Next() override
 				{
+					if (index + 1 >= container->Count()) return false;
 					index++;
-					UpdateCurrent();
-					return index>=0 && index<container->Count();
-				}
-
-				void Reset() override
-				{
-					index=-1;
-					UpdateCurrent();
+					current = { container->Keys().Get(index), container->Values().Get(index) };
+					return true;
 				}
 
 				bool Evaluated()const override
@@ -137,7 +119,12 @@ namespace vl
 				return* this;
 			}
 
-			IEnumerator<KVPair>* CreateEnumerator()const
+			EnumerableSource<KVPair> GetEnumerableSource() const override
+			{
+				return { this, {}, true };
+			}
+
+			IEnumerator<KVPair>* CreateEnumerator()const override
 			{
 				return new Enumerator(this);
 			}
@@ -282,32 +269,15 @@ namespace vl
 			{
 			private:
 				const Group<KT, VT>*				container;
-				vint								keyIndex;
-				vint								valueIndex;
+				vint								keyIndex = 0;
+				vint								valueIndex = -1;
+				vint								index = -1;
 				Nullable<KVPair>					current;
 
-				void UpdateCurrent()
-				{
-					if (keyIndex < container->Count())
-					{
-						const ValueContainer& values = container->GetByIndex(keyIndex);
-						if (valueIndex < values.Count())
-						{
-							current = { container->Keys().Get(keyIndex) ,values.Get(valueIndex) };
-						}
-					}
-				}
 			public:
-				Enumerator(const Group<KT, VT>* _container, vint _keyIndex=-1, vint _valueIndex=-1)
+				Enumerator(const Group<KT, VT>* _container)
+					: container(_container)
 				{
-					container=_container;
-					keyIndex=_keyIndex;
-					valueIndex=_valueIndex;
-				}
-				
-				IEnumerator<KVPair>* Clone()const override
-				{
-					return new Enumerator(container, keyIndex, valueIndex);
 				}
 
 				const KVPair& Current()const override
@@ -317,50 +287,24 @@ namespace vl
 
 				vint Index()const override
 				{
-					if(0<=keyIndex && keyIndex<container->Count())
-					{
-						vint index=0;
-						for(vint i=0;i<keyIndex;i++)
-						{
-							index+=container->GetByIndex(i).Count();
-						}
-						return index+valueIndex;
-					}
-					else
-					{
-						return -1;
-					}
+					return index;
 				}
 
 				bool Next() override
 				{
-					if(keyIndex==-1)
+					while (keyIndex < container->Count())
 					{
-						keyIndex=0;
-					}
-					while(keyIndex<container->Count())
-					{
-						valueIndex++;
-						const ValueContainer& values=container->GetByIndex(keyIndex);
-						if(valueIndex<values.Count())
+						auto&& values = container->GetByIndex(keyIndex);
+						if (++valueIndex < values.Count())
 						{
-							UpdateCurrent();
+							index++;
+							current = { container->Keys().Get(keyIndex), values.Get(valueIndex) };
 							return true;
 						}
-						else
-						{
-							keyIndex++;
-							valueIndex=-1;
-						}
+						keyIndex++;
+						valueIndex = -1;
 					}
 					return false;
-				}
-
-				void Reset() override
-				{
-					keyIndex=-1;
-					valueIndex=-1;
-					UpdateCurrent();
 				}
 
 				bool Evaluated()const override
@@ -418,7 +362,12 @@ namespace vl
 				return*this;
 			}
 
-			IEnumerator<KVPair>* CreateEnumerator()const
+			EnumerableSource<KVPair> GetEnumerableSource() const override
+			{
+				return { this, {}, true };
+			}
+
+			IEnumerator<KVPair>* CreateEnumerator()const override
 			{
 				return new Enumerator(this);
 			}
@@ -752,9 +701,9 @@ Random Access
 					return t.Count();
 				}
 
-				static Pair<KT, VT> GetValue(const Dictionary<KT, VT>& t, vint index)
+				static Pair<const KT&, const VT&> GetValue(const Dictionary<KT, VT>& t, vint index)
 				{
-					return Pair<KT, VT>(t.Keys().Get(index), t.Values().Get(index));
+					return { t.Keys().Get(index), t.Values().Get(index) };
 				}
 
 				static void AppendValue(Dictionary<KT, VT>& t, const Pair<KT, VT>& value)

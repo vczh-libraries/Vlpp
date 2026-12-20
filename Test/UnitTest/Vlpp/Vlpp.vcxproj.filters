@@ -48,19 +48,7 @@
     <ClInclude Include="..\..\..\Source\UnitTest\UnitTest.h">
       <Filter>Common\UnitTest</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\..\Source\Collections\OperationSelect.h">
-      <Filter>Common\Collections</Filter>
-    </ClInclude>
-    <ClInclude Include="..\..\..\Source\Collections\OperationSequence.h">
-      <Filter>Common\Collections</Filter>
-    </ClInclude>
-    <ClInclude Include="..\..\..\Source\Collections\OperationSet.h">
-      <Filter>Common\Collections</Filter>
-    </ClInclude>
     <ClInclude Include="..\..\..\Source\Collections\OperationString.h">
-      <Filter>Common\Collections</Filter>
-    </ClInclude>
-    <ClInclude Include="..\..\..\Source\Collections\OperationWhere.h">
       <Filter>Common\Collections</Filter>
     </ClInclude>
     <ClInclude Include="..\..\..\Source\Collections\Pair.h">
@@ -81,9 +69,6 @@
     <ClInclude Include="..\..\..\Source\Collections\Operation.h">
       <Filter>Common\Collections</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\..\Source\Collections\OperationConcat.h">
-      <Filter>Common\Collections</Filter>
-    </ClInclude>
     <ClInclude Include="..\..\..\Source\Collections\OperationCopyFrom.h">
       <Filter>Common\Collections</Filter>
     </ClInclude>
@@ -91,9 +76,6 @@
       <Filter>Common\Collections</Filter>
     </ClInclude>
     <ClInclude Include="..\..\..\Source\Collections\OperationForEach.h">
-      <Filter>Common\Collections</Filter>
-    </ClInclude>
-    <ClInclude Include="..\..\..\Source\Collections\OperationPair.h">
       <Filter>Common\Collections</Filter>
     </ClInclude>
     <ClInclude Include="..\..\..\Source\Strings\String.h">

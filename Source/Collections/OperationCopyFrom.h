@@ -6,7 +6,7 @@ Licensed under https://github.com/vczh-libraries/License
 #ifndef VCZH_COLLECTIONS_OPERATIONCOPYFROM
 #define VCZH_COLLECTIONS_OPERATIONCOPYFROM
 
-#include "Interfaces.h"
+#include "OperationEnumerable.h"
 
 namespace vl
 {
@@ -19,88 +19,30 @@ Copy Functions for Containers
 
 		namespace copyfrom_internal
 		{
-			using namespace randomaccess_internal;
-
-			template<typename Ds, typename Ss, bool DsRA, bool SsRA>
-			struct CopyFromAlgorithm
-			{
-			};
-
 			template<typename Ds, typename Ss>
-			struct CopyFromAlgorithm<Ds, Ss, true, true>
+			void CopyIndexed(Ds& ds, const Ss& ss, bool append)
 			{
-				static void Perform(Ds& ds, const Ss& ss, bool append)
+				using D = randomaccess_internal::RandomAccess<Ds>;
+				using S = randomaccess_internal::RandomAccess<Ss>;
+				auto count = S::GetCount(ss);
+				if constexpr (randomaccess_internal::RandomAccessable<Ds>::CanResize)
 				{
-					vint copyCount=RandomAccess<Ss>::GetCount(ss);
-					vint index=(append?RandomAccess<Ds>::GetCount(ds):0);
-					vint resizeCount=index+copyCount;
-					RandomAccess<Ds>::SetCount(ds, resizeCount);
-					for(vint i=0;i<copyCount;i++)
+					auto index = append ? D::GetCount(ds) : 0;
+					D::SetCount(ds, index + count);
+					for (vint i = 0; i < count; i++)
 					{
-						RandomAccess<Ds>::SetValue(ds, index+i, RandomAccess<Ss>::GetValue(ss, i));
+						D::SetValue(ds, index + i, S::GetValue(ss, i));
 					}
 				}
-			};
-
-			template<typename Ds, typename Ss>
-			struct CopyFromAlgorithm<Ds, Ss, false, true>
-			{
-				static void Perform(Ds& ds, const Ss& ss, bool append)
+				else
 				{
-					if(!append)
+					if (!append) ds.Clear();
+					for (vint i = 0; i < count; i++)
 					{
-						ds.Clear();
-					}
-					vint copyCount=RandomAccess<Ss>::GetCount(ss);
-					for(vint i=0;i<copyCount;i++)
-					{
-						RandomAccess<Ds>::AppendValue(ds, RandomAccess<Ss>::GetValue(ss, i));
+						D::AppendValue(ds, S::GetValue(ss, i));
 					}
 				}
-			};
-
-			template<typename Ds, typename Ss>
-			struct CopyFromAlgorithm<Ds, Ss, true, false>
-			{
-				static void Perform(Ds& ds, const Ss& ss, bool append)
-				{
-					Ptr<IEnumerator<typename Ss::ElementType>> enumerator;
-					vint copyCount=0;
-
-					enumerator = Ptr(ss.CreateEnumerator());
-					while(enumerator->Next())
-					{
-						copyCount++;
-					}
-
-					vint index=(append?RandomAccess<Ds>::GetCount(ds):0);
-					vint resizeCount=index+copyCount;
-					RandomAccess<Ds>::SetCount(ds, resizeCount);
-
-					enumerator = Ptr(ss.CreateEnumerator());
-					while(enumerator->Next())
-					{
-						RandomAccess<Ds>::SetValue(ds, index++, enumerator->Current());
-					}
-				}
-			};
-
-			template<typename Ds, typename Ss>
-			struct CopyFromAlgorithm<Ds, Ss, false, false>
-			{
-				static void Perform(Ds& ds, const Ss& ss, bool append)
-				{
-					if (!append)
-					{
-						ds.Clear();
-					}
-					auto enumerator = Ptr(ss.CreateEnumerator());
-					while (enumerator->Next())
-					{
-						RandomAccess<Ds>::AppendValue(ds, enumerator->Current());
-					}
-				}
-			};
+			}
 
 			template<typename T>
 			struct Slice
@@ -143,7 +85,47 @@ Copy Functions for Containers
 		template<typename Ds, typename Ss>
 		void CopyFrom(Ds& ds, const Ss& ss, bool append = false)
 		{
-			copyfrom_internal::CopyFromAlgorithm<Ds, Ss, randomaccess_internal::RandomAccessable<Ds>::CanResize, randomaccess_internal::RandomAccessable<Ss>::CanRead>::Perform(ds, ss, append);
+			if constexpr (randomaccess_internal::RandomAccessable<Ss>::CanRead)
+			{
+				copyfrom_internal::CopyIndexed(ds, ss, append);
+			}
+			else
+			{
+				using T = typename Ss::ElementType;
+				randomaccess_internal::CollectionView<T> view(ss);
+				if (view.array)
+				{
+					return copyfrom_internal::CopyIndexed(ds, *view.array, append);
+				}
+				if constexpr (randomaccess_internal::AssociativeAccess<T>::Enabled)
+				{
+					if (view.dictionary)
+					{
+						return copyfrom_internal::CopyIndexed(ds, *view.dictionary, append);
+					}
+				}
+
+				auto reader = view.Read();
+				if constexpr (randomaccess_internal::RandomAccessable<Ds>::CanResize)
+				{
+					// The query may still be reading ds. Replace its storage only after the last item.
+					List<typename Ds::ElementType> items;
+					if (append) copyfrom_internal::CopyIndexed(items, ds, false);
+					while (auto item = reader.Next())
+					{
+						items.Add(*item);
+					}
+					ds = std::move(items);
+				}
+				else
+				{
+					if (!append) ds.Clear();
+					while (auto item = reader.Next())
+					{
+						randomaccess_internal::RandomAccess<Ds>::AppendValue(ds, *item);
+					}
+				}
+			}
 		}
 		
 		/// <summary>Copy containers.</summary>

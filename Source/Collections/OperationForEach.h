@@ -28,16 +28,22 @@ Range-Based For-Loop Iterator
 		private:
 			IEnumerator<T>*			iterator;
 
+			RangeBasedForLoopIterator(IEnumerator<T>* _iterator)
+				: iterator(_iterator)
+			{
+			}
 		public:
+			NOT_COPYABLE(RangeBasedForLoopIterator);
+
 			RangeBasedForLoopIterator(const IEnumerable<T>& enumerable)
-				: iterator(enumerable.CreateEnumerator())
+				: RangeBasedForLoopIterator(enumerable.CreateEnumerator())
 			{
 				operator++();
 			}
 
 			~RangeBasedForLoopIterator()
 			{
-				if (iterator) delete iterator;
+				delete iterator;
 			}
 
 			void operator++()
@@ -92,58 +98,26 @@ Range-Based For-Loop Iterator with Index
 ***********************************************************************/
 
 		template<typename T>
-		struct RangeBasedForLoopIteratorWithIndex
+		struct RangeBasedForLoopIteratorWithIndex : public RangeBasedForLoopIterator<T>
 		{
 		private:
-			IEnumerator<T>*			iterator;
-			vint					index;
+			vint					index = 0;
 
 		public:
 			RangeBasedForLoopIteratorWithIndex(const IEnumerable<T>& enumerable)
-				: iterator(enumerable.CreateEnumerator())
-				, index(-1)
+				: RangeBasedForLoopIterator<T>(enumerable)
 			{
-				operator++();
-			}
-
-			~RangeBasedForLoopIteratorWithIndex()
-			{
-				if (iterator) delete iterator;
 			}
 
 			void operator++()
 			{
-				if (!iterator->Next())
-				{
-					delete iterator;
-					iterator = nullptr;
-				}
+				RangeBasedForLoopIterator<T>::operator++();
 				index++;
 			}
 
 			Tuple<const T&, vint> operator*() const
 			{
-				return { iterator->Current(),index };
-			}
-
-			bool operator==(const RangeBasedForLoopEnding&) const
-			{
-				return iterator == nullptr;
-			}
-
-			bool operator!=(const RangeBasedForLoopEnding&) const
-			{
-				return iterator != nullptr;
-			}
-
-			friend bool operator==(const RangeBasedForLoopEnding&, const RangeBasedForLoopIteratorWithIndex<T>& iterator)
-			{
-				return iterator.iterator == nullptr;
-			}
-
-			friend bool operator!=(const RangeBasedForLoopEnding&, const RangeBasedForLoopIteratorWithIndex<T>& iterator)
-			{
-				return iterator.iterator != nullptr;
+				return { RangeBasedForLoopIterator<T>::operator*(), index };
 			}
 		};
 

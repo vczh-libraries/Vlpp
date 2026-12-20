@@ -56,65 +56,44 @@ using namespace vl::collections;
 	}while(0)\
 
 template<typename T>
-void TestCloningEnumeratorFromZero(IEnumerator<T>* enumerator, vint* items, vint count)
+void TestFreshEnumerators(const IEnumerable<T>& list, vint* items, vint count)
 {
-	auto cloned = Ptr(enumerator->Clone());
-	TEST_ASSERT(cloned->Next());
-	TEST_ASSERT(cloned->Current() == items[0]);
-	TEST_ASSERT(cloned->Index() == 0);
-}
-
-template<typename T>
-void TestCloningEnumeratorFromOne(IEnumerator<T>* enumerator, vint* items, vint count)
-{
-	auto cloned = Ptr(enumerator->Clone());
-	TEST_ASSERT(cloned->Next() == count >= 2);
-	if (count >= 2)
+	if (count == 0)
 	{
-		TEST_ASSERT(cloned->Current() == items[1]);
-		TEST_ASSERT(cloned->Index() == 1);
+		auto reader = Ptr(list.CreateEnumerator());
+		TEST_ASSERT(reader->Next() == false);
+		return;
 	}
 
-	cloned->Reset();
-	TEST_ASSERT(cloned->Next());
-	TEST_ASSERT(cloned->Current() == items[0]);
-	TEST_ASSERT(cloned->Index() == 0);
-}
-
-template<typename T>
-void TestCloningEnumerator(IEnumerator<T>* enumerator, vint* items, vint count)
-{
-	if (count > 0)
+	auto readFirst = [&]()
 	{
-		TestCloningEnumeratorFromZero(enumerator, items, count);
+		auto reader = Ptr(list.CreateEnumerator());
+		TEST_ASSERT(reader->Next());
+		TEST_ASSERT(reader->Current() == items[0]);
+		TEST_ASSERT(reader->Index() == 0);
+		return reader;
+	};
 
-		TEST_ASSERT(enumerator->Next());
-		TEST_ASSERT(enumerator->Current() == items[0]);
-		TEST_ASSERT(enumerator->Index() == 0);
-		TestCloningEnumeratorFromOne(enumerator, items, count);
-
-		enumerator->Reset();
-		TestCloningEnumeratorFromZero(enumerator, items, count);
-
-		TEST_ASSERT(enumerator->Next());
-		TEST_ASSERT(enumerator->Current() == items[0]);
-		TEST_ASSERT(enumerator->Index() == 0);
-		TestCloningEnumeratorFromOne(enumerator, items, count);
-
-		enumerator->Reset();
-	}
-	else
+	for (vint i = 0; i < 2; i++)
 	{
-		auto cloned = Ptr(enumerator->Clone());
-		TEST_ASSERT(cloned->Next() == false);
+		readFirst();
+		auto reader = readFirst();
+		auto other = readFirst();
+		TEST_ASSERT(other->Next() == (count >= 2));
+		if (count >= 2)
+		{
+			TEST_ASSERT(other->Current() == items[1]);
+			TEST_ASSERT(other->Index() == 1);
+		}
+		readFirst();
 	}
 }
 
 template<typename TList>
 void TestLazyList(const TList& list, vint* items, vint count)
 {
+	TestFreshEnumerators(list, items, count);
 	auto enumerator = list.CreateEnumerator();
-	TestCloningEnumerator(enumerator, items, count);
 	for (vint i = 0; i < count; i++)
 	{
 		TEST_ASSERT(enumerator->Next());
@@ -129,8 +108,8 @@ template<typename TList>
 void TestReadonlyList(const TList& list, vint* items, vint count)
 {
 	TEST_ASSERT(list.Count() == count);
+	TestFreshEnumerators(list, items, count);
 	auto enumerator = list.CreateEnumerator();
-	TestCloningEnumerator(enumerator, items, count);
 	for (vint i = 0; i < count; i++)
 	{
 		TEST_ASSERT(list.Contains(items[i]));
