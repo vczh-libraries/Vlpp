@@ -17,7 +17,8 @@ namespace TestList_LoopFrom_LazyList_TestObjects
 		}
 	};
 
-	LazyList<vint> YieldValues(Ptr<FrameCounter> lifetime, vint& resumes, vint count, bool fail = false)
+	template<typename TResult = LazyList<vint>>
+	TResult YieldValues(Ptr<FrameCounter> lifetime, vint& resumes, vint count, bool fail = false)
 	{
 		for (vint i = 1; i <= count; i++)
 		{
@@ -283,6 +284,209 @@ TEST_FILE
 			TEST_ERROR(xs.Count());
 			TEST_ASSERT(resumes == count + 1 && destructions == 1);
 		}
+	});
+
+	TEST_CASE(L"CoroutineEnumerable invokes its factory per reader and suspends until Next")
+	{
+		vint factories = 0, resumes = 0, destructions = 0;
+		auto source = Ptr(new CoroutineEnumerable<vint>([&]()
+		{
+			factories++;
+			return YieldValues<CoroutineEnumerator<vint>>(Ptr(new FrameCounter(destructions)), resumes, 2);
+		}));
+		LazyList<vint> query = source;
+		auto copy = query;
+		TEST_ASSERT(factories == 0 && resumes == 0);
+		auto a = Ptr(source->CreateEnumerator());
+		auto b = Ptr(copy.CreateEnumerator());
+		TEST_ASSERT(factories == 2 && resumes == 0 && destructions == 0);
+		TEST_ASSERT(a->Index() == -1 && b->Index() == -1);
+		TEST_ASSERT(!a->Evaluated() && !b->Evaluated());
+		CheckReader(*a.Obj(), 0, 1);
+		const auto& first = a->Current();
+		CheckReader(*b.Obj(), 0, 1);
+		CheckReader(*b.Obj(), 1, 2);
+		TEST_ASSERT(!b->Next() && !b->Next());
+		TEST_ASSERT(first == 1 && a->Index() == 0);
+		TEST_ASSERT(resumes == 4 && destructions == 1);
+		a = nullptr;
+		TEST_ASSERT(destructions == 2);
+		TEST_ASSERT(query.Take(0).IsEmpty() && factories == 2);
+		TEST_ASSERT(query.Repeat(2).Count() == 4);
+		TEST_ASSERT(factories == 4 && resumes == 10 && destructions == 4);
+	});
+
+	TEST_CASE(L"A coroutine reader owns the factory closure and releases an unstarted frame")
+	{
+		vint closures = 0, frames = 0, resumes = 0;
+		Ptr<IEnumerator<vint>> reader;
+		{
+			CoroutineEnumerable<vint> source([lifetime = Ptr(new FrameCounter(closures)), value = vint(42)]() -> CoroutineEnumerator<vint>
+			{
+				co_yield value;
+				co_yield value + 1;
+			});
+			reader = Ptr(source.CreateEnumerator());
+		}
+		TEST_ASSERT(closures == 0);
+		CheckReader(*reader.Obj(), 0, 42);
+		CheckReader(*reader.Obj(), 1, 43);
+		reader = nullptr;
+		TEST_ASSERT(closures == 1);
+
+		CoroutineEnumerable<vint> source([&]()
+		{
+			return YieldValues<CoroutineEnumerator<vint>>(Ptr(new FrameCounter(frames)), resumes, 3);
+		});
+		reader = Ptr(source.CreateEnumerator());
+		TEST_ASSERT(frames == 0 && resumes == 0);
+		reader = nullptr;
+		TEST_ASSERT(frames == 1 && resumes == 0);
+	});
+
+	TEST_CASE(L"CoroutineEnumerator owns its frame across moves and reports failure on Next")
+	{
+		vint resumes = 0, destructions = 0;
+		auto first = YieldValues<CoroutineEnumerator<vint>>(Ptr(new FrameCounter(destructions)), resumes, 2, true);
+		CheckReader(first, 0, 1);
+		auto second = std::move(first);
+		TEST_ASSERT(!first.Next());
+		TEST_ASSERT(second.Index() == 0 && second.Current() == 1);
+		CheckReader(second, 1, 2);
+		TEST_ERROR(second.Next());
+		TEST_ERROR(second.Next());
+		TEST_ASSERT(resumes == 3 && destructions == 1);
+	});
+
+	TEST_CASE(L"A directly yielded CoroutineEnumerable shares its producer with erased queries")
+	{
+		vint resumes = 0, destructions = 0;
+		LazyList<vint> stored;
+		Ptr<IEnumerator<vint>> reader;
+		{
+			auto source = YieldValues<CoroutineEnumerable<vint>>(Ptr(new FrameCounter(destructions)), resumes, 3);
+			const IEnumerable<vint>& erased = source;
+			stored = From(erased);
+			reader = Ptr(erased.CreateEnumerator());
+		}
+		TEST_ASSERT(resumes == 0 && destructions == 0);
+		CheckReader(*reader.Obj(), 0, 1);
+		const auto& first = reader->Current();
+		vint count = 0;
+		for (auto [a, b] : stored.Pairwise(stored))
+		{
+			count++;
+			TEST_ASSERT(a == count && b == count);
+		}
+		TEST_ASSERT(count == 3 && resumes == 4 && destructions == 1);
+		TEST_ASSERT(first == 1 && reader->Current() == 1 && reader->Index() == 0);
+		stored = {};
+		CheckReader(*reader.Obj(), 1, 2);
+		CheckReader(*reader.Obj(), 2, 3);
+		TEST_ASSERT(!reader->Next() && !reader->Next());
+		TEST_ASSERT(resumes == 4 && destructions == 1);
+	});
+
+	TEST_CASE(L"CoroutineEnumerable replays failure through a temporary and releases abandoned producers")
+	{
+		vint resumes = 0, destructions = 0;
+		{
+			auto unused = YieldValues<CoroutineEnumerable<vint>>(Ptr(new FrameCounter(destructions)), resumes, 2);
+		}
+		TEST_ASSERT(resumes == 0 && destructions == 1);
+		{
+			auto prefix = From(YieldValues<CoroutineEnumerable<vint>>(Ptr(new FrameCounter(destructions)), resumes, 2));
+			TEST_ASSERT(prefix.First() == 1 && resumes == 1 && destructions == 1);
+		}
+		TEST_ASSERT(destructions == 2);
+		auto values = Range<vint>(0, 1).Concat(YieldValues<CoroutineEnumerable<vint>>(Ptr(new FrameCounter(destructions)), resumes, 1, true));
+		for (vint i = 0; i < 2; i++)
+		{
+			auto reader = Ptr(values.CreateEnumerator());
+			CheckReader(*reader.Obj(), 0, 0);
+			CheckReader(*reader.Obj(), 1, 1);
+			TEST_ERROR(reader->Next());
+			TEST_ERROR(reader->Next());
+			TEST_ASSERT(resumes == 3 && destructions == 3);
+		}
+	});
+
+	TEST_CASE(L"Owned indexed storage remains visible through an erased LazyList")
+	{
+		auto items = Ptr(new CountedContainer<SortedList<vint>>);
+		items->Add(3);
+		items->Add(1);
+		items->Add(3);
+		LazyList<vint> values = items;
+		const IEnumerable<vint>& erased = values;
+		Array<vint> snapshot;
+		CopyFrom(snapshot, erased);
+		CHECK_LIST_ITEMS(snapshot, {1 _ 3 _ 3});
+		auto saved = From(erased);
+		values = {};
+		TEST_ASSERT(saved.Count() == 3 && saved.Distinct().Count() == 2);
+		TEST_ASSERT(saved.Evaluate(false).Last() == 3);
+		TEST_ASSERT(items->readers == 0);
+		auto reader = Ptr(saved.CreateEnumerator());
+		TEST_ASSERT(reader->Evaluated());
+		items = nullptr;
+		saved = {};
+		CheckReader(*reader.Obj(), 0, 1);
+		CheckReader(*reader.Obj(), 1, 3);
+		CheckReader(*reader.Obj(), 2, 3);
+		TEST_ASSERT(!reader->Next());
+	});
+
+	TEST_CASE(L"An erased owning pointer retains the evaluated coroutine and indexed query")
+	{
+		vint resumes = 0;
+		vint buffer[] = { 1, 2 };
+		Ptr<const IEnumerable<vint>> erased = Ptr(new CoroutineEnumerable<vint>([&]() -> CoroutineEnumerator<vint>
+		{
+			resumes++;
+			co_yield buffer[0];
+			co_yield buffer[1];
+		}, true));
+		LazyList<vint> values = erased;
+		erased = nullptr;
+		auto reader = Ptr(values.CreateEnumerator());
+		TEST_ASSERT(reader->Evaluated());
+		auto same = values.Evaluate(false);
+		TEST_ASSERT(resumes == 0);
+		buffer[0] = 5;
+		TEST_ASSERT(same.First() == 5 && resumes == 1);
+		CheckReader(*reader.Obj(), 0, 5);
+		TEST_ASSERT(resumes == 2);
+
+		erased = Ptr(new LazyList<vint>(Range<vint>(4, 2)));
+		LazyList<vint> range = erased;
+		TEST_ASSERT(Ptr(range.CreateEnumerator())->Evaluated());
+		TEST_ASSERT(range.First() == 4 && range.Last() == 5);
+
+		auto indexed = Ptr(new CountedContainer<List<vint>>);
+		indexed->Add(23);
+		erased = Ptr(new LazyList<vint>(*indexed.Obj()));
+		LazyList<vint> owned = erased;
+		erased = nullptr;
+		TEST_ASSERT(owned.Count() == 1 && owned.Last() == 23);
+		TEST_ASSERT(indexed->readers == 0);
+	});
+
+	TEST_CASE(L"A scalar traversal keeps the coroutine closure when its original query is released")
+	{
+		vint closures = 0;
+		LazyList<vint> values = CoroutineEnumerable<vint>([lifetime = Ptr(new FrameCounter(closures)), value = vint(21)]() -> CoroutineEnumerator<vint>
+		{
+			co_yield value;
+			co_yield value + 1;
+		});
+		auto sum = values.Aggregate(vint(0), [&](vint total, vint item)
+		{
+			values = {};
+			TEST_ASSERT(closures == 0);
+			return total + item;
+		});
+		TEST_ASSERT(sum == 43 && closures == 1);
 	});
 
 	TEST_CASE(L"Projection exceptions reach Next and clean up range loops on the first read")

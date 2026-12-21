@@ -453,11 +453,6 @@ ArrayBase
 				return *this;
 			}
 		public:
-			EnumerableSource<T> GetEnumerableSource() const override
-			{
-				return { this, {}, true };
-			}
-
 			IEnumerator<T>* CreateEnumerator()const override
 			{
 				return new Enumerator(this);

@@ -119,11 +119,6 @@ namespace vl
 				return* this;
 			}
 
-			EnumerableSource<KVPair> GetEnumerableSource() const override
-			{
-				return { this, {}, true };
-			}
-
 			IEnumerator<KVPair>* CreateEnumerator()const override
 			{
 				return new Enumerator(this);
@@ -360,11 +355,6 @@ namespace vl
 				keys = std::move(_move.keys);
 				values = std::move(_move.values);
 				return*this;
-			}
-
-			EnumerableSource<KVPair> GetEnumerableSource() const override
-			{
-				return { this, {}, true };
 			}
 
 			IEnumerator<KVPair>* CreateEnumerator()const override

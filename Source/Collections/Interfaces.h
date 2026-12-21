@@ -7,7 +7,7 @@ Licensed under https://github.com/vczh-libraries/License
 #define VCZH_COLLECTIONS_INTERFACES
 
 #include "../Basic.h"
-#include "../Primitives/Function.h"
+#include "../Primitives/Pointer.h"
 #include "Pair.h"
 
 namespace vl
@@ -60,27 +60,6 @@ Interfaces
 			virtual bool								Evaluated()const{return false;}
 		};
 		
-		template<typename T>
-		class IEnumerable;
-
-		template<typename T>
-		class LazyList;
-
-		namespace operation_internal
-		{
-			template<typename T>
-			struct Stream;
-		}
-
-		/// <summary>The collection borrowed by a query and its optional owning reader factory.</summary>
-		template<typename T>
-		struct EnumerableSource
-		{
-			const IEnumerable<T>*						collection = nullptr;
-			Func<operation_internal::Stream<T>()>			factory;
-			bool										evaluated = false;
-		};
-
 		/// <summary>
 		/// An enumerable interface representing all types that provide multiple values in order.
 		/// range-based for-loop is available on enumerable yet.
@@ -131,12 +110,6 @@ Interfaces
 			/// </remarks>
 			/// <returns>The enumerator.</returns>
 			virtual IEnumerator<T>*						CreateEnumerator() const = 0;
-
-			/// <summary>Capture a source for deferred enumeration. A query retains its definition even through an enumerable reference.</summary>
-			virtual EnumerableSource<T> GetEnumerableSource() const
-			{
-				return { this, {}, false };
-			}
 
 			/// <summary>Get the underlying collection object.</summary>
 			/// <returns>The underlying collection object, could be nullptr.</returns>
