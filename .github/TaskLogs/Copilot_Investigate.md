@@ -15,3 +15,20 @@ The result must remove `EnumerableSource` and its accessor from the code and gen
 The original Debug x64 wrapper run passed 32/32 files and 495/495 cases without warnings, skipped files or a leak report. At that revision `<Vlpp repo>/Source/Collections/Interfaces.h` exposed a collection pointer, a callable returning an internal stream and an evaluation flag through `EnumerableSource<T>`. Both the linear and associative collections had to override its accessor. The coroutine stream in `<Vlpp repo>/Source/Collections/OperationEnumerable.h` did not implement the enumerator interface. A second class in `<Vlpp repo>/Source/Collections/Operation.h` adapted the stream to an enumerator. There was no public `CoroutineEnumerable<T>`.
 
 `<Vlpp repo>/Source/Collections/OperationForEach.h` and the collection reader in `<Vlpp repo>/Source/Collections/OperationEnumerable.h` delete the returned enumerator. Returning a pointer to a promise embedded in a frame would violate that ownership contract.
+
+# PROPOSALS
+
+- No.1 Make the coroutine return object an enumerator and share its factory through an enumerable
+
+## No.1 Make the coroutine return object an enumerator and share its factory through an enumerable
+
+`CoroutineEnumerator<T>` implements `IEnumerator<T>` and owns a suspended frame. Each call to `CoroutineEnumerable<T>::CreateEnumerator()` invokes the factory. The first call to `Next()` enters the coroutine body. A public reader also keeps the factory alive so the closure of a coroutine lambda can outlive its enumerable. Operators pass their arguments by value to a fresh frame on every traversal.
+
+A directly returned coroutine already has a producer at the time the caller receives the query. Both return types share the same replay design for this case. The enumerable holds the state through a counted pointer, the state owns the producer frame and the promise borrows the state. This keeps the cache alive after completion and allows abandonment without a reference cycle.
+
+### CODE CHANGE
+
+- Remove the source record and its accessor from `<Vlpp repo>/Source/Collections/Interfaces.h`, `<Vlpp repo>/Source/Collections/List.h` and `<Vlpp repo>/Source/Collections/Dictionary.h`. Leave ordinary collections independent of coroutine support.
+- Define the public coroutine types and the frame and replay support in `<Vlpp repo>/Source/Collections/OperationEnumerable.h`. Use a shared coroutine enumerable for computed queries. Keep borrowed storage visible to indexed and ordered operations. Retain pointer-owned storage in the factory and each reader. Recognize query definitions behind an enumerable reference without exposing a borrowed collection to reflection as a writable object.
+- Update the operator factories in `<Vlpp repo>/Source/Collections/Operation.h`. Preserve the internal path that consumes a coroutine by value. Copy the operator arguments into each frame before suspension.
+- Add lifetime and traversal cases to `<Vlpp repo>/Test/Source/TestList_LoopFrom_LazyList.cpp`. Compare the full Debug x64 selection with the original and check release generation and downstream imports in dependency order.
